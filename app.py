@@ -468,6 +468,89 @@ def api_ximi_tickets():
     return jsonify({"ok": True, "agents": resultat, "dernier_tour": dernier, "limite": limite})
 
 
+# ---- Diagnostic Ximi (temporaire) ----
+# Sert à trouver où l'API Ximi range les intervacations (le bleu du planning)
+# et les formations (l'orange), pour les lire au lieu de les deviner.
+#   /api/ximi/diagnostic?nom=Singer&date=2026-10-30  -> fiches Ximi complètes
+#        des prestations de ce salarié ce jour-là
+#   /api/ximi/diagnostic?essais=1  -> teste des adresses possibles de l'API
+#        (formations, activités, absences...) ; si « suite » est renvoyé,
+#        rappeler avec &depuis=<suite>
+ESSAIS_XIMI = [
+    "swagger/v1/swagger.json", "swagger/docs/v1", "api/swagger.json",
+    "api/intervacations", "api/interventionGaps", "api/travels",
+    "api/trainings", "api/formations", "api/trainingSessions",
+    "api/activities", "api/agentActivities", "api/otherActivities",
+    "api/absences", "api/agentAbsences", "api/unavailabilities",
+    "api/agentUnavailabilities", "api/events", "api/appointments",
+    "api/plannings", "api/planningItems", "api/schedules", "api/workingTimes",
+]
+
+
+@app.route("/api/ximi/diagnostic")
+def api_ximi_diagnostic():
+    import time
+    from datetime import datetime, timedelta
+    import requests as rq
+    import ximi
+
+    t0 = time.time()
+    if request.args.get("essais"):
+        depuis = int(request.args.get("depuis", 0) or 0)
+        resultats = []
+        i = depuis
+        while i < len(ESSAIS_XIMI) and time.time() - t0 < 7:
+            chemin = ESSAIS_XIMI[i]
+            try:
+                r = rq.get(f"{ximi.BASE_URL}/{chemin}", headers=ximi._headers(),
+                           params={"Top": 3, "Offset": 0}, timeout=2.5)
+                texte = r.text or ""
+                info = {"adresse": chemin, "code": r.status_code}
+                if r.status_code < 400 and "swagger" in chemin:
+                    try:
+                        chemins = sorted((r.json().get("paths") or {}).keys())
+                        info["toutes_les_adresses"] = chemins
+                    except Exception:
+                        info["extrait"] = texte[:1500]
+                else:
+                    info["extrait"] = texte[:1500]
+                resultats.append(info)
+            except Exception as e:
+                resultats.append({"adresse": chemin, "erreur": str(e)[:200]})
+            i += 1
+        return jsonify({"ok": True, "resultats": resultats,
+                        "suite": i if i < len(ESSAIS_XIMI) else None})
+
+    nom = (request.args.get("nom") or "").strip()
+    try:
+        jour = datetime.strptime(request.args.get("date", ""), "%Y-%m-%d")
+    except ValueError:
+        return jsonify({"ok": False, "erreur": "Indiquer ?nom=...&date=AAAA-MM-JJ (ou ?essais=1)"}), 400
+    conn = auth._conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""SELECT id, agent_id, agent_nom, debut, fin, statut
+                           FROM prepaie_ximi_interventions
+                           WHERE debut >= %s AND debut < %s AND agent_nom ILIKE %s
+                           ORDER BY debut""",
+                        (jour, jour + timedelta(days=1), "%" + nom + "%"))
+            rows = cur.fetchall()
+    finally:
+        conn.close()
+    fiches = []
+    for id_, agent_id, agent_nom, debut, fin, statut in rows[:8]:
+        fiche = {"id": id_, "agent": agent_nom, "agent_id": agent_id,
+                 "debut": debut.isoformat(), "fin": fin.isoformat(), "statut": statut}
+        if time.time() - t0 < 7:
+            try:
+                fiche["ximi"] = ximi.get(f"api/interventions/{id_}", timeout=2.5)
+            except Exception as e:
+                fiche["ximi_erreur"] = str(e)[:300]
+        fiches.append(fiche)
+    return jsonify({"ok": True, "nb": len(rows), "fiches": fiches,
+                    "remarque": "Si nb vaut 0 : lancer d'abord « Calculer tickets » sur ce mois."})
+
+
 # --- Application installable (écran d'accueil iPhone / Android) ---
 MANIFEST = {
     "name": "Aid'Aux Pré-paie",
