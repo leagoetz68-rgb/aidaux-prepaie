@@ -2061,20 +2061,39 @@ async function calculerTicketsXimi(force) {
   if (sheetAgence !== curAgence || sheetMois !== curMois) return; // on a changé de feuille entre-temps
 
   const rows = getSheet(curAgence, curMois);
-  const lignes = rows.filter(r => String(r.nom || "").trim()).map(r => {
+  // Rattachement des noms : d'abord à l'identique, puis (nom écrit un peu
+  // différemment dans Ximi : nom composé, 2e prénom, faute de frappe...) au
+  // nom Ximi le plus proche parmi ceux pas encore rattachés.
+  const avecNom = rows.filter(r => String(r.nom || "").trim());
+  const pris = {};
+  avecNom.forEach(r => { const c = cleNomXimi(r.nom); if (data.agents[c]) pris[c] = true; });
+  const cleAgent = {};
+  avecNom.forEach(r => {
+    const c = cleNomXimi(r.nom);
+    if (data.agents[c]) { cleAgent[c] = c; return; }
+    const libres = Object.keys(data.agents).filter(k => !pris[k]).map(k => ({ cle: k }));
+    const p = ficheProche(c, libres);
+    if (p) { cleAgent[c] = p.cle; pris[p.cle] = true; }
+  });
+  const nonRattaches = Object.keys(data.agents).filter(k => !pris[k])
+    .map(k => data.agents[k]).filter(a => a.tickets > 0)
+    .sort((x, y) => x.nom.localeCompare(y.nom));
+  const lignes = avecNom.map(r => {
     const cle = cleNomXimi(r.nom);
-    const a = data.agents[cle];
+    const a = cleAgent[cle] ? data.agents[cleAgent[cle]] : undefined;
+    const nomXimi = a && cleAgent[cle] !== cle ? a.nom : null;
     const non = TICKET_MARKS.indexOf((r._hl || {}).trNbre) >= 0;
     const bloque = !ticketDebloque(r.embauche, curMois);
-    return { r, a, non, bloque, propose: a ? a.tickets : null };
+    return { r, a, non, bloque, nomXimi, propose: a ? a.tickets : null };
   });
   const h = v => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;");
   const trs = lignes.map((l, i) => {
     let etat, coche = false;
     if (l.non) etat = '<span style="color:#8a92a6;">« NON » — inchangé</span>';
     else if (l.bloque) etat = '<span style="color:#8a92a6;">pas encore éligible — inchangé</span>';
-    else if (!l.a) etat = '<span style="color:#b45309;">introuvable dans Ximi (ou aucune prestation)</span>';
+    else if (!l.a) etat = '<span style="color:#b45309;">aucune prestation dans Ximi ce mois-ci (ou nom introuvable)</span>';
     else { etat = ""; coche = String(l.propose) !== String(l.r.trNbre || "").trim(); }
+    if (l.nomXimi && !l.non && !l.bloque) etat = '<span style="color:#5b6478;">rattaché à « ' + h(l.nomXimi) + ' » dans Ximi</span>';
     // une pastille par jour : jour de la semaine, date, total ; turquoise si ticket
     const JOURS = ["dim", "lun", "mar", "mer", "jeu", "ven", "sam"];
     const detail = l.a ? '<div style="display:flex;flex-wrap:wrap;gap:6px;">' + l.a.jours.map(j => {
@@ -2108,6 +2127,10 @@ async function calculerTicketsXimi(force) {
     + '<div style="overflow:auto;"><table style="width:100%;border-collapse:collapse;">'
     + '<thead><tr style="text-align:left;border-bottom:2px solid #1f2a44;"><th></th><th>Salarié</th><th style="text-align:center;">Actuel</th><th style="text-align:center;">Proposé</th><th></th></tr></thead>'
     + '<tbody>' + trs + '</tbody></table></div>'
+    + (nonRattaches.length ? '<details style="margin-top:12px;font-size:13px;color:#5b6478;"><summary style="cursor:pointer;">'
+      + nonRattaches.length + ' intervenant(s) Ximi avec des tickets, mais sans ligne dans cet onglet</summary>'
+      + '<p style="margin:6px 0;">Ils travaillent peut-être pour une autre agence, ou leur nom est écrit trop différemment ici :</p><ul style="margin:0;padding-left:18px;">'
+      + nonRattaches.map(a => '<li>' + h(a.nom) + ' — ' + a.tickets + ' ticket(s)</li>').join("") + '</ul></details>' : '')
     + '<div style="margin-top:14px;display:flex;gap:10px;justify-content:flex-end;">'
     + '<button class="tx-btn clair" onclick="document.getElementById(\'ticketsXimi\').remove()">Annuler</button>'
     + '<button class="tx-btn" id="appliquerTickets">✓ Appliquer les lignes cochées</button></div>'
