@@ -394,20 +394,7 @@
   .row-actions { margin-top: 16px; }
 
   /* ---- Contrôle des saisies ---- */
-  #grid td.invalide { background: #fdecec !important; box-shadow: inset 0 0 0 2px #e5484d; }
-  #grid td.invalide input { color: #b42318; }
   #grid td.doublon { background: #fff1e6 !important; box-shadow: inset 0 0 0 2px #f08c3a; }
-  #grid tr.verif-flash td { animation: verifFlash 1.6s ease; }
-  @keyframes verifFlash { 0%, 60% { background: #fff3b0; } 100% { background: inherit; } }
-  .verif { margin: 0 0 14px; border: 1px solid #f0d98a; background: #fffaeb; border-radius: 10px; font-size: .88rem; }
-  .verif.grave { border-color: #f3b1b1; background: #fff5f5; }
-  .verif-tete { all: unset; box-sizing: border-box; cursor: pointer; width: 100%; display: flex; justify-content: space-between; gap: 12px; padding: 10px 14px; }
-  .verif-tete b { color: #b42318; font-weight: 600; }
-  .verif-fleche { color: #7a8a99; font-size: .8rem; white-space: nowrap; }
-  .verif ul { margin: 0; padding: 0 14px 10px 32px; max-height: 260px; overflow: auto; }
-  .verif li { padding: 3px 0; cursor: pointer; }
-  .verif li:hover { text-decoration: underline; }
-  .verif li.grave { color: #b42318; }
   /* ---- Fenêtres sortie / anciens salariés ---- */
   .fen-fond { position: fixed; inset: 0; background: rgba(20,30,50,.45); z-index: 1000; display: flex; align-items: flex-start; justify-content: center; padding: 24px 12px; overflow: auto; }
   .fen { background: #fff; border-radius: 10px; width: 100%; padding: 20px 22px; box-shadow: 0 10px 40px rgba(0,0,0,.25); font-size: 14px; }
@@ -426,7 +413,6 @@
   .fen-table th, .fen-table td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
   .fen-table th { font-size: .78rem; color: #7a8a99; font-weight: 600; }
   @media print {
-    #verif { display: none !important; }
     .topbar a.back, .toolbar, .row-actions, td.del, .legend .hint, .stats { display: none !important; }
     body { background: #fff; }
     .container { padding: 0; max-width: none; }
@@ -558,8 +544,6 @@
       <button class="btn" id="importOldData" style="padding:7px 14px;">Importer</button>
       <button class="btn ghost" id="dismissImport" style="padding:7px 14px;">Ignorer</button>
     </div>
-
-    <div id="verif" class="verif" style="display:none"></div>
 
     <div class="tabs" id="tabs"></div>
 
@@ -1518,123 +1502,11 @@ function renderHead(cols) {
   thead.appendChild(tr);
 }
 
-// ======================================================================
-// ---- Contrôle des saisies (formats, doublons, oublis) ----
-// ======================================================================
-// Rien n'est bloqué : une case mal remplie passe en rouge (avec une bulle
-// d'explication) et apparaît dans la liste « À vérifier » au-dessus du tableau.
-const COLS_CHIFFRES = ["contrat", "avenant", "trNbre", "titreTr", "forfaitKm", "kmsPdt", "avNature", "acompte"];
+// Date jj/mm/aaaa réelle (utilisée pour la date de sortie)
 function dateFrValide(v) {
   const d = parseDateFr(v);
   if (!d || d.m < 0 || d.m > 11 || d.d < 1 || d.y < 1900 || d.y > 2100) return false;
   return d.d <= new Date(d.y, d.m + 1, 0).getDate();
-}
-function erreurFormat(key, valeur) {
-  const v = String(valeur == null ? "" : valeur).trim();
-  if (!v) return "";
-  if (key === "embauche") {
-    return dateFrValide(v) ? "" : "Date attendue au format jj/mm/aaaa (ex. 05/08/2026)";
-  }
-  if (COLS_CHIFFRES.indexOf(key) >= 0) {
-    // accepte « 151,67 », « 50 € », « 12h », « 120 km », « 1 200 »
-    const sansEspaces = v.replace(/(\d)[\s ]+(?=\d)/g, "$1");
-    return /^-?\d+(?:[.,]\d+)?\s*(?:€|eur|euros?|h|km|kms)?$/i.test(sansEspaces)
-      ? "" : "Nombre attendu (ex. 151,67 ou 50 €)";
-  }
-  return "";
-}
-function libelleColonne(key) {
-  for (const t of TABS) {
-    const c = t.cols.find(c => c.key === key);
-    if (c) return c.label;
-  }
-  return key;
-}
-// Liste des points à vérifier pour la feuille affichée
-function pointsAVerifier(rows) {
-  const points = [];
-  const compte = {};
-  rows.forEach(r => { const c = nomCle(r.nom); if (c) compte[c] = (compte[c] || 0) + 1; });
-  const dejaDouble = {};
-  const sansTicket = [], sansDate = [];
-  rows.forEach(r => {
-    const nom = String(r.nom || "").trim();
-    if (!nom) return;
-    const cle = nomCle(nom);
-    if (compte[cle] > 1 && !dejaDouble[cle]) {
-      dejaDouble[cle] = true;
-      points.push({ row: r, grave: true, texte: "apparaît " + compte[cle] + " fois dans cette agence (nom en double)" });
-    }
-    ["embauche"].concat(COLS_CHIFFRES).forEach(k => {
-      if (k === "trNbre" && r._hl && r._hl.trNbre) return; // case « NON » : valeur ignorée
-      const err = erreurFormat(k, r[k]);
-      if (err) points.push({ row: r, grave: true, texte: libelleColonne(k) + " : « " + String(r[k]).trim() + " » — " + err.charAt(0).toLowerCase() + err.slice(1) });
-    });
-    if (!String(r.embauche || "").trim()) sansDate.push(r);
-    if (r.typeContrat === "CDD") {
-      points.push({ row: r, texte: "CDD : vérifier la date de fin de contrat" });
-    }
-    const marque = r._hl && TICKET_MARKS.indexOf(r._hl.trNbre) >= 0;
-    if (!marque && dateFrValide(r.embauche) && ticketDebloque(r.embauche, curMois)
-        && !String(r.trNbre || "").trim()) sansTicket.push(r);
-  });
-  const groupe = (liste, seul, plusieurs) => {
-    if (!liste.length) return;
-    if (liste.length === 1) points.push({ row: liste[0], texte: seul });
-    else points.push({ rows: liste, texte: liste.length + " " + plusieurs + " : "
-      + liste.map(r => String(r.nom).trim()).join(", ") });
-  };
-  groupe(sansTicket, "a droit aux tickets resto mais aucun nombre n'est saisi",
-    "salariés ont droit aux tickets resto sans nombre saisi (pensez à « Calculer tickets »)");
-  groupe(sansDate, "date d'embauche manquante (nécessaire pour les tickets resto)",
-    "salariés sans date d'embauche (nécessaire pour les tickets resto)");
-  return points;
-}
-let verifOuvert = false;
-let verifPoints = [];
-let verifTimer = null;
-function planifierVerif() {
-  clearTimeout(verifTimer);
-  verifTimer = setTimeout(() => renderVerif(), 400);
-}
-function renderVerif() {
-  const box = document.getElementById("verif");
-  if (!box) return;
-  const rows = (store[curAgence] || {})[curMois];
-  if (!Array.isArray(rows)) { box.style.display = "none"; return; }
-  const points = pointsAVerifier(rows);
-  if (!points.length) { box.style.display = "none"; return; }
-  const h = v => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
-  const graves = points.filter(p => p.grave).length;
-  const html = '<button type="button" class="verif-tete">'
-    + '<span>⚠ ' + points.length + ' point' + (points.length > 1 ? "s" : "") + ' à vérifier'
-    + (graves ? ' <b>dont ' + graves + ' erreur' + (graves > 1 ? "s" : "") + ' de saisie</b>' : "")
-    + '</span><span class="verif-fleche">' + (verifOuvert ? "▲ masquer" : "▼ afficher") + '</span></button>'
-    + (verifOuvert ? '<ul>' + points.map((p, i) =>
-        '<li data-i="' + i + '"' + (p.grave ? ' class="grave"' : "") + '>' + (p.row ? '<b>' + h(String(p.row.nom).trim()) + '</b> ' : "") + h(p.texte) + '</li>'
-      ).join("") + '</ul>' : "");
-  box.style.display = "";
-  box.className = graves ? "verif grave" : "verif";
-  verifPoints = points;
-  // on ne redessine que si le contenu a changé (sinon un clic en cours serait perdu)
-  if (box.innerHTML !== html) box.innerHTML = html;
-  if (!box.dataset.pret) {
-    box.dataset.pret = "1";
-    box.addEventListener("click", e => {
-      if (e.target.closest(".verif-tete")) { verifOuvert = !verifOuvert; renderVerif(); return; }
-      const li = e.target.closest("li[data-i]");
-      const p = li && verifPoints[+li.dataset.i];
-      if (!p) return;
-      (p.rows || [p.row]).forEach((row, n) => {
-        const inp = document.querySelector('[data-cell-key="' + row._id + ':nom"]');
-        if (!inp) return;
-        const tr = inp.closest("tr");
-        if (n === 0) tr.scrollIntoView({ behavior: "smooth", block: "center" });
-        tr.classList.add("verif-flash");
-        setTimeout(() => tr.classList.remove("verif-flash"), 1600);
-      });
-    });
-  }
 }
 
 // ======================================================================
@@ -2002,16 +1874,8 @@ function render() {
       inp.type = "text";
       inp.value = row[col.key] || "";
       inp.dataset.cellKey = row._id + ":" + col.key;
-      const marquerFormat = () => {
-        const err = (col.type === "ticket" && (row._hl[col.key] || !ticketDebloque(row.embauche, curMois))) ? "" : erreurFormat(col.key, inp.value);
-        td.classList.toggle("invalide", !!err);
-        inp.title = err;
-      };
-      marquerFormat();
       inp.addEventListener("input", () => {
         row[col.key] = inp.value;
-        marquerFormat();
-        planifierVerif();
         saveStore();
         if (col.type === "name") { scheduleSort(); planifierPropagation(row); }
       });
@@ -2125,7 +1989,6 @@ function render() {
   if (cleaned) saveStore(); // enregistre l'effacement des anciennes couleurs
 
   document.getElementById("statCount").textContent = rows.length;
-  renderVerif();
 
   if (activeCellKey) {
     const el = document.querySelector('[data-cell-key="' + activeCellKey.replace(/"/g, '\\"') + '"]');
