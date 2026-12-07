@@ -903,7 +903,9 @@ async function pushSheet(agence, mois) {
   // sécurité : jamais d'envoi d'une feuille absente de la mémoire (ça l'effacerait)
   if (!store[agence] || !Array.isArray(store[agence][mois])) return;
   const rows = store[agence][mois];
-  retirerSortis(agence, mois, rows);
+  const retire = retirerSortis(agence, mois, rows);
+  const ajoute = ajouterEntres(agence, mois, rows);
+  if ((retire || ajoute) && agence === curAgence && mois === curMois && !chargementFeuille) render();
   setSyncStatus("saving");
   try {
     const resp = await fetch(
@@ -1034,13 +1036,18 @@ async function ensureSheetLoaded(agence, mois, depth) {
     if (resp.ok) {
       const data = await resp.json();
       if (data.rows) {
-        data.rows.forEach(r => { if (!r._id) r._id = uid(); });
+        data.rows.forEach(r => {
+          if (!r._id) r._id = uid();
+          if (r._propage == null) r._propage = String(r.nom || "").trim();
+        });
         store[agence][mois] = data.rows;
         // feuille existante : cases grises + reprise du mois d'avant, puis on enregistre
         const g = appliquerGrises(agence, mois, data.rows);
         const n = await reprendreNon(agence, mois, data.rows, depth);
         const x = retirerSortis(agence, mois, data.rows);
-        if ((g || n || x) && depth === 0) pushSheet(agence, mois);
+        const y = ajouterEntres(agence, mois, data.rows);
+        if (y) await reprendreNon(agence, mois, data.rows, depth); // dates/contrats repris pour les lignes ajoutées
+        if ((g || n || x || y) && depth === 0) pushSheet(agence, mois);
         return;
       }
     }
@@ -1059,51 +1066,119 @@ async function ensureSheetLoaded(agence, mois, depth) {
     const prevRows = ((store[agence] || {})[prev] || []).filter(r => String(r.nom || "").trim());
     if (prevRows.length) depart = prevRows.map(r => [r.nom, r.embauche, r.contrat]);
   }
-  store[agence][mois] = depart.map(s => emptyRow(s));
+  store[agence][mois] = depart.map(s => { const r = emptyRow(s); r._propage = String(r.nom || "").trim(); return r; });
   retirerSortis(agence, mois, store[agence][mois]);
+  ajouterEntres(agence, mois, store[agence][mois]);
   appliquerGrises(agence, mois, store[agence][mois]);
   // feuille pas encore créée : « NON » repris en mémoire seulement (ils
   // seront enregistrés avec la première saisie)
   await reprendreNon(agence, mois, store[agence][mois], depth);
 }
 
-// ---- Salariés sortis ----
-// Un salarié supprimé est noté « sorti à partir de tel mois » (feuille spéciale
-// « _sortis » de l'agence). Il est ensuite retiré automatiquement de ce mois et
-// de tous les suivants, à chaque ouverture et à chaque enregistrement : même un
-// mois créé plus tard, ou un autre onglet resté ouvert, ne peut plus le remettre.
-// Retaper exactement son nom dans un mois annule la sortie (réembauche).
+// ---- Salariés sortis / entrés ----
+// Deux registres par agence, enregistrés côté serveur comme des feuilles spéciales :
+//  - « _sortis »  : un salarié supprimé est « sorti à partir de tel mois ». Il est
+//    retiré automatiquement de ce mois et de tous les suivants.
+//  - « _entrees » : un salarié créé (nom tapé) est « entré à partir de tel mois ».
+//    Il est ajouté automatiquement à ce mois et à tous les suivants.
+// Les deux règles s'appliquent à chaque ouverture d'un mois et à chaque
+// enregistrement : un mois créé plus tard, une copie restée ouverte dans un
+// autre onglet ou un changement de mois trop rapide ne peuvent plus faire
+// réapparaître un salarié supprimé, ni disparaître un salarié créé.
+// Retaper un nom supprimé dans un mois le recrée à partir de ce mois (réembauche) ;
+// les mois où il était sorti restent sans lui.
 const SORTIS_INIT = { vendenheim: [["CAVILLIER Lova", "Septembre 2026"]] };
-const sortis = {}; // agence -> { cle: { nom, mois } }
-function urlSortis(agence) {
-  return "/api/sheet?agence=" + encodeURIComponent(agence) + "&mois=_sortis";
+const SORTIE_OUVERTE_COMPAT = "Décembre 9999"; // « pas sorti » pour une ancienne version de la page
+const sortis = {};  // agence -> { cle: { nom, mois, periodes: [{ de, a }] } }  (a = null : toujours sorti)
+const entrees = {}; // agence -> { cle: { nom, mois, embauche, contrat } }
+function urlRegistre(agence, feuille) {
+  return "/api/sheet?agence=" + encodeURIComponent(agence) + "&mois=" + feuille;
+}
+function urlSortis(agence) { return urlRegistre(agence, "_sortis"); }
+// ancien format { nom, mois } -> { nom, mois, periodes }
+function normaliserSortie(s) {
+  if (!s) return s;
+  if (!Array.isArray(s.periodes)) s.periodes = s.mois ? [{ de: s.mois, a: null }] : [];
+  return s;
+}
+function compatSortie(s) {
+  // champ « mois » lu par une éventuelle ancienne version de la page encore ouverte
+  const ouverte = s.periodes.find(p => !p.a);
+  s.mois = ouverte ? ouverte.de : SORTIE_OUVERTE_COMPAT;
+}
+async function lireRegistre(agence, feuille) {
+  // undefined = problème réseau ; null = pas encore créé
+  try {
+    const resp = await fetch(urlRegistre(agence, feuille));
+    if (resp.ok) return (await resp.json()).rows || null;
+    if (resp.status === 404) return null;
+  } catch (e) {}
+  return undefined;
+}
+function ecrireRegistre(agence, feuille, liste) {
+  return fetch(urlRegistre(agence, feuille), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ rows: { init: true, liste: liste || {} } }),
+  }).catch(() => {});
 }
 async function chargerSortis(agence) {
-  let data = null;
-  try {
-    const resp = await fetch(urlSortis(agence));
-    if (resp.ok) data = (await resp.json()).rows;
-    else if (resp.status !== 404) return; // problème réseau : on garde la version en mémoire
-  } catch (e) { return; }
+  const data = await lireRegistre(agence, "_sortis");
+  if (data === undefined) return; // problème réseau : on garde la version en mémoire
   const liste = (data && data.liste) || {};
+  Object.keys(liste).forEach(k => normaliserSortie(liste[k]));
   if (!data || !data.init) {
     (SORTIS_INIT[agence] || []).forEach(([nom, mois]) => {
-      if (!liste[nomCle(nom)]) liste[nomCle(nom)] = { nom, mois };
+      if (!liste[nomCle(nom)]) liste[nomCle(nom)] = normaliserSortie({ nom, mois });
     });
     sortis[agence] = liste;
     enregistrerSortis(agence);
   } else sortis[agence] = liste;
 }
+async function chargerEntrees(agence) {
+  const data = await lireRegistre(agence, "_entrees");
+  if (data === undefined) return;
+  entrees[agence] = (data && data.liste) || {};
+}
 function enregistrerSortis(agence) {
-  return fetch(urlSortis(agence), {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ rows: { init: true, liste: sortis[agence] || {} } }),
+  const liste = sortis[agence] || {};
+  Object.keys(liste).forEach(k => compatSortie(liste[k]));
+  return ecrireRegistre(agence, "_sortis", liste);
+}
+// Modifie un registre : appliqué tout de suite en mémoire, puis relu sur le
+// serveur, réappliqué et réenregistré (pour ne pas écraser ce qu'une autre
+// personne aurait noté entre-temps).
+let fileRegistres = Promise.resolve();
+function modifierRegistre(agence, feuille, modif) {
+  const memoire = feuille === "_sortis" ? sortis : entrees;
+  memoire[agence] = memoire[agence] || {};
+  modif(memoire[agence]);
+  fileRegistres = fileRegistres.then(async () => {
+    const data = await lireRegistre(agence, feuille);
+    if (data === undefined) { // réseau : on enregistre au moins la version en mémoire
+      if (feuille === "_sortis") await enregistrerSortis(agence);
+      else await ecrireRegistre(agence, feuille, memoire[agence]);
+      return;
+    }
+    const liste = (data && data.liste) || {};
+    if (feuille === "_sortis") {
+      Object.keys(liste).forEach(k => normaliserSortie(liste[k]));
+      if (!data || !data.init) (SORTIS_INIT[agence] || []).forEach(([nom, mois]) => {
+        if (!liste[nomCle(nom)]) liste[nomCle(nom)] = normaliserSortie({ nom, mois });
+      });
+    }
+    modif(liste);
+    memoire[agence] = liste;
+    if (feuille === "_sortis") await enregistrerSortis(agence);
+    else await ecrireRegistre(agence, feuille, liste);
   }).catch(() => {});
+  return fileRegistres;
 }
 function estSorti(agence, mois, nom) {
-  const s = (sortis[agence] || {})[nomCle(nom)];
-  return !!s && moisIndex(mois) >= moisIndex(s.mois);
+  const s = normaliserSortie((sortis[agence] || {})[nomCle(nom)]);
+  if (!s) return false;
+  const i = moisIndex(mois);
+  return s.periodes.some(p => i >= moisIndex(p.de) && (!p.a || i < moisIndex(p.a)));
 }
 // retire (sur place) les salariés sortis ; renvoie true si la feuille a changé
 function retirerSortis(agence, mois, rows) {
@@ -1115,20 +1190,59 @@ function retirerSortis(agence, mois, rows) {
   }
   return change;
 }
+// ajoute (sur place) les salariés entrés ce mois-ci ou avant, et pas sortis ;
+// renvoie true si la feuille a changé
+function ajouterEntres(agence, mois, rows) {
+  const liste = entrees[agence] || {};
+  const i = moisIndex(mois);
+  let change = false;
+  Object.keys(liste).forEach(cle => {
+    const e = liste[cle];
+    if (!e || !e.nom || moisIndex(e.mois) > i || estSorti(agence, mois, e.nom)) return;
+    // déjà là (y compris une ligne dont on est en train de corriger le nom)
+    if (rows.some(r => nomCle(r.nom) === cle || nomCle(r._propage) === cle)) return;
+    const r = emptyRow([e.nom, e.embauche, e.contrat]);
+    r._propage = e.nom;
+    rows.push(r);
+    change = true;
+  });
+  return change;
+}
 function noterSortie(agence, mois, nom) {
   const cle = nomCle(nom);
   if (!cle) return;
-  sortis[agence] = sortis[agence] || {};
-  const s = sortis[agence][cle];
-  if (s && moisIndex(s.mois) <= moisIndex(mois)) return; // déjà sorti plus tôt
-  sortis[agence][cle] = { nom, mois };
-  enregistrerSortis(agence);
+  modifierRegistre(agence, "_sortis", liste => {
+    const s = normaliserSortie(liste[cle]) || { nom, periodes: [] };
+    if (s.periodes.some(p => moisIndex(mois) >= moisIndex(p.de) && (!p.a || moisIndex(mois) < moisIndex(p.a)))) return; // déjà sorti
+    // sorti à partir de ce mois, pour de bon : les périodes d'après n'ont plus lieu d'être
+    s.periodes = s.periodes.filter(p => moisIndex(p.de) < moisIndex(mois));
+    s.periodes.push({ de: mois, a: null });
+    s.nom = nom;
+    liste[cle] = s;
+  });
 }
-function annulerSortie(agence, nom) {
+// Le salarié est de nouveau présent à partir de ce mois (réembauche)
+function annulerSortie(agence, nom, mois) {
   const cle = nomCle(nom);
-  if (!sortis[agence] || !sortis[agence][cle]) return;
-  delete sortis[agence][cle];
-  enregistrerSortis(agence);
+  if (!cle || !estSorti(agence, mois, nom)) return;
+  modifierRegistre(agence, "_sortis", liste => {
+    const s = normaliserSortie(liste[cle]);
+    if (!s) return;
+    const i = moisIndex(mois);
+    s.periodes = s.periodes.filter(p => moisIndex(p.de) < i);
+    s.periodes.forEach(p => { if (!p.a || moisIndex(p.a) > i) p.a = mois; });
+    if (!s.periodes.length) delete liste[cle];
+  });
+}
+function noterEntree(agence, mois, row) {
+  const nom = String(row.nom || "").trim();
+  const cle = nomCle(nom);
+  if (!cle) return;
+  modifierRegistre(agence, "_entrees", liste => {
+    const e = liste[cle];
+    if (e && moisIndex(e.mois) <= moisIndex(mois)) return; // déjà entré plus tôt
+    liste[cle] = { nom, mois, embauche: row.embauche || "", contrat: row.contrat || "" };
+  });
 }
 
 // ---- Suppression d'un salarié : aussi dans les mois suivants ----
@@ -1171,19 +1285,26 @@ async function supprimerDansMoisSuivants(agence, mois, nom) {
 }
 
 // ---- Ajout (ou renommage) d'un salarié : aussi dans les mois suivants ----
-// Un mois pas encore créé reprend la liste du mois d'avant, mais un mois
-// suivant DÉJÀ créé ne la reprenait pas : le salarié ajouté « disparaissait »
-// le mois d'après. On l'ajoute donc dans tous les mois suivants déjà créés
-// (2,5 s après la fin de la saisie du nom). _propage = nom déjà recopié.
+// 2,5 s après la fin de la saisie du nom :
+//  - le salarié est noté « entré à partir de ce mois » (il sera donc présent
+//    dans tous les mois suivants, même ceux créés plus tard) ;
+//  - s'il avait été supprimé, il revient à partir de ce mois ;
+//  - si on a corrigé le nom d'un salarié existant, l'ancien nom est noté
+//    « sorti » à partir de ce mois (il ne revient pas en double) ;
+//  - les mois suivants déjà créés sont mis à jour tout de suite.
+// _propage = nom déjà pris en compte pour cette ligne.
 const propagationTimers = {};
 function planifierPropagation(row) {
   const agence = curAgence, mois = curMois;
-  if (estSorti(agence, mois, row.nom)) annulerSortie(agence, row.nom);
   clearTimeout(propagationTimers[row._id]);
   propagationTimers[row._id] = setTimeout(() => {
     delete propagationTimers[row._id];
     ajouterDansMoisSuivants(agence, mois, row);
   }, 2500);
+}
+function annulerPropagation(row) {
+  clearTimeout(propagationTimers[row._id]);
+  delete propagationTimers[row._id];
 }
 async function ajouterDansMoisSuivants(agence, mois, row) {
   const nom = String(row.nom || "").trim();
@@ -1191,6 +1312,16 @@ async function ajouterDansMoisSuivants(agence, mois, row) {
   const cle = nomCle(nom), cleAncien = nomCle(ancien);
   const idx = moisIndex(mois);
   if (!cle || cle === cleAncien || idx < 0) return;
+  // registres : nouveau nom présent à partir de ce mois, ancien nom retiré
+  annulerSortie(agence, nom, mois);
+  noterEntree(agence, mois, row);
+  if (cleAncien) {
+    noterSortie(agence, mois, ancien);
+    modifierRegistre(agence, "_entrees", liste => {
+      const e = liste[cleAncien];
+      if (e && moisIndex(e.mois) >= idx) delete liste[cleAncien]; // nom provisoire / faute de frappe
+    });
+  }
   const suivants = MOIS.filter(m => moisIndex(m) > idx)
     .sort((a, b) => moisIndex(a) - moisIndex(b));
   let erreur = false;
@@ -1203,8 +1334,8 @@ async function ajouterDansMoisSuivants(agence, mois, row) {
       if (!Array.isArray(data.rows)) continue; // mois pas encore créé : il reprendra le mois d'avant
       if (data.rows.some(r => nomCle(r.nom) === cle)) continue; // déjà présent
       const renomme = cleAncien && data.rows.find(r => nomCle(r.nom) === cleAncien);
-      if (renomme) renomme.nom = nom; // faute de frappe corrigée : on renomme
-      else data.rows.push(emptyRow([nom, row.embauche, row.contrat]));
+      if (renomme) { renomme.nom = nom; renomme._propage = nom; } // faute de frappe corrigée : on renomme
+      else { const r = emptyRow([nom, row.embauche, row.contrat]); r._propage = nom; data.rows.push(r); }
       const put = await fetch(url, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -1215,14 +1346,12 @@ async function ajouterDansMoisSuivants(agence, mois, row) {
     // copie en mémoire : on l'oublie, elle sera rechargée à jour à l'ouverture du mois
     if (store[agence]) delete store[agence][m];
   }
-  if (erreur) {
-    alert("« " + nom + " » a été ajouté à " + mois +
-      ", mais pas à tous les mois suivants (problème de connexion). Réessaie ou vérifie les mois suivants.");
-    return;
-  }
   row._propage = nom;
   if (agence === curAgence && mois === curMois) saveStore();
   else pushSheet(agence, mois);
+  // pas d'alerte bloquante : même si un mois n'a pas pu être mis à jour
+  // maintenant, il le sera à sa prochaine ouverture grâce au registre.
+  if (erreur) console.warn("Propagation de « " + nom + " » incomplète, reprise à l'ouverture des mois suivants.");
 }
 
 // Bascule l'agence/le mois affiché : charge la feuille depuis le serveur
@@ -1246,7 +1375,7 @@ async function switchSheet(agence, mois) {
     curMois = mois;
     const tbody = document.getElementById("tbody");
     if (tbody) tbody.innerHTML = '<tr><td style="padding:18px;color:#7a8a99;">Chargement…</td></tr>';
-    await chargerSortis(agence);
+    await Promise.all([chargerSortis(agence), chargerEntrees(agence)]);
     await ensureSheetLoaded(agence, mois);
   } finally {
     chargementFeuille = false;
@@ -1583,7 +1712,14 @@ function render() {
       const agence = curAgence, mois = curMois;
       const i = rows.indexOf(row);
       if (i >= 0) rows.splice(i, 1);
+      annulerPropagation(row);
       if (nom) noterSortie(agence, mois, nom);
+      // nom en cours de correction : l'ancien nom est supprimé aussi
+      const ancien = String(row._propage || "").trim();
+      if (ancien && nomCle(ancien) !== nomCle(nom)) {
+        noterSortie(agence, mois, ancien);
+        supprimerDansMoisSuivants(agence, mois, ancien);
+      }
       saveStore();
       render();
       if (nom) await supprimerDansMoisSuivants(agence, mois, nom);
