@@ -592,6 +592,26 @@
     .legend{ display:none !important; }
   }
 
+
+  /* ================= Tableau : en-tête marine uni, lignes alternées bleutées ================= */
+  @media (min-width:701px){
+    #grid thead th{ background:#1B2A6B; color:#fff; font-weight:700; font-size:.72rem; border-bottom:0; }
+    #grid thead th .th-sub{ color:rgba(255,255,255,.7); }
+    /* repère de groupe : fin liseré en haut de l'en-tête */
+    #grid thead th[data-col="embauche"], #grid thead th[data-col="contrat"], #grid thead th[data-col="avenant"], #grid thead th[data-col="typeContrat"], #grid thead th[data-col="avNature"], #grid thead th[data-col="acompte"]{ box-shadow:inset 0 4px 0 #8FA0E8; }
+    #grid thead th[data-col="trNbre"]{ box-shadow:inset 0 4px 0 #00BBB4; }
+    #grid thead th[data-col="titreTr"], #grid thead th[data-col="forfaitKm"], #grid thead th[data-col="kmsPdt"]{ box-shadow:inset 0 4px 0 #FF7A4D; }
+    #grid thead th[data-col="embauche"], #grid thead th[data-col="trNbre"], #grid thead th[data-col="titreTr"], #grid thead th[data-col="avNature"], #grid thead th[data-col="divers"], #grid thead th[data-col="pertesDispense"]{ border-left:1px solid rgba(255,255,255,.25); }
+    #grid tbody td[data-col="embauche"], #grid tbody td[data-col="trNbre"], #grid tbody td[data-col="titreTr"], #grid tbody td[data-col="avNature"], #grid tbody td[data-col="divers"], #grid tbody td[data-col="pertesDispense"]{ border-left:1px solid #C9D2E3; }
+    /* lignes bien délimitées, même teinte sur toute la largeur */
+    #grid tbody td{ background-color:#fff; border-bottom:1px solid #D9DFEA; border-right-color:#EDF0F5; }
+    #grid tbody tr:nth-child(even) td{ background-color:#EEF2F9; }
+    #grid tbody tr:hover td{ background-color:#DFF3F2; }
+    #grid tbody td.name{ font-size:.9rem; }
+    /* cases « NON » grisées */
+    #grid tbody td.hl-grey, #grid tbody tr:nth-child(even) td.hl-grey, #grid tbody tr:hover td.hl-grey{ background-color:#DDE2EB; }
+    #grid tbody td.hl-grey input, #grid tbody td.hl-grey input::placeholder{ color:#4E576A; }
+  }
   /* Ligne en cours de saisie : bien visible (jaune franc + bordure), sur toutes les lignes et au survol */
   #grid tbody tr.row-selected td,
   #grid tbody tr.row-selected:hover td,
@@ -1607,6 +1627,7 @@ function renderHead(cols) {
     const th = document.createElement("th");
     if (col.type === "name") th.className = "hname";
     if (col.type === "ticket") th.className = "group";
+    th.dataset.col = col.key;
     th.innerHTML = (col.thLabel || col.label) + (col.sub ? '<br><span class="th-sub">' + col.sub + '</span>' : "");
     tr.appendChild(th);
   });
@@ -1898,6 +1919,7 @@ function render() {
     cols.forEach(col => {
       const td = document.createElement("td");
       td.dataset.label = String(col.label || col.thLabel || "").replace(/<[^>]+>/g, " ").trim();
+      td.dataset.col = col.key;
       if (col.type === "name") {
         td.className = "name";
         if (compteNoms[nomCle(row.nom)] > 1) {
