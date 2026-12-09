@@ -499,20 +499,130 @@
     tbody td.name input { min-width: 150px; }
     thead th.hname { min-width: 160px; }
   }
+
+  /* ================================================================
+     Refonte visuelle (déc. 2026) : en-tête blanc et tableau plus léger,
+     comme les autres applis Aid'Aux. Ces règles priment sur le reste.
+     ================================================================ */
+  :root{ --bg:#F5F6FA; --text:#1A2340; --muted:#626C8A; --border:#E6E9F0; --border-strong:#D6DBE6; --indigo:#1B2A6B; }
+  /* En-tête */
+  .topbar{ background:#fff; color:var(--text); border-bottom:3px solid var(--orange); padding:10px 24px; box-shadow:0 1px 2px rgba(26,35,64,.04); }
+  .logo-mark{ height:46px; width:auto; display:block; flex:none; }
+  .brand .titles{ border-left:1px solid var(--border); padding-left:14px; }
+  .brand .titles h1{ color:var(--indigo); font-size:1.05rem; }
+  .brand .titles p{ color:var(--muted); }
+  .top-links{ margin-left:auto; display:flex; align-items:center; gap:4px; }
+  .top-links .user{ font-size:.82rem; color:var(--muted); margin-right:8px; }
+  .topbar a.back{ color:var(--indigo); margin:0; font-weight:600; }
+  .topbar a.back:hover{ background:#EEF0F8; color:var(--indigo); }
+  .container{ padding:16px 24px 24px; }
+
+  /* Barre d'outils */
+  .toolbar{ border-color:var(--border); padding:14px 16px; gap:8px; }
+  .field label{ font-size:.72rem; text-transform:none; letter-spacing:0; color:var(--muted); font-weight:600; }
+  select{ color:var(--text); border-color:var(--border-strong); }
+  select:hover, select:focus{ border-color:var(--indigo); }
+  select:focus{ box-shadow:0 0 0 3px rgba(27,42,107,.12); }
+  .btn{ font-size:.85rem; }
+  .btn.secondary, .btn.ghost{ color:var(--indigo); border-color:var(--border-strong); }
+  .btn.secondary .ic, .btn.ghost .ic{ color:var(--muted); }
+  .btn.secondary:hover, .btn.ghost:hover{ background:#EEF0F8; border-color:var(--border-strong); color:var(--indigo); }
+  .btn.secondary:hover .ic, .btn.ghost:hover .ic{ color:var(--indigo); }
+  .btn.primary{ background:var(--indigo); color:#fff; }
+  .btn.primary:hover{ background:#14205A; }
+  .btn.primary .ic{ color:#fff; }
+  .tb-sep{ width:1px; align-self:stretch; background:var(--border); margin:0 4px; }
+
+  /* Compteur + état d'enregistrement */
+  .stats{ margin:14px 2px 0; gap:10px; }
+  .chip > div:last-child{ gap:5px; }
+  .chip .v{ background:none; border:0; padding:0; font-size:.88rem; color:var(--text); }
+  .chip .k{ font-size:.88rem; }
+  .sync{ font-size:.8rem; color:var(--muted); }
+  .sync::before{ content:"·"; margin-right:10px; color:var(--border-strong); }
+  .sync:empty::before{ content:none; }
+
+  /* Onglets */
+  .tabs{ margin-top:4px; gap:4px; border-bottom-color:var(--border); }
+  .tab{ padding:10px 12px; font-size:.92rem; }
+  .tab.active{ border-bottom-color:var(--orange); }
+
+  /* Mode d'emploi repliable */
+  .legend{ display:block; margin:10px 2px 12px; }
+  .legend summary{ cursor:pointer; font-size:.8rem; font-weight:600; color:var(--indigo); list-style:none; display:inline-flex; align-items:center; gap:6px; }
+  .legend summary::-webkit-details-marker{ display:none; }
+  .legend summary::before{ content:"?"; width:16px; height:16px; border-radius:50%; background:#EEF0F8; color:var(--indigo); font-size:.7rem; display:inline-flex; align-items:center; justify-content:center; }
+  .legend-body{ display:flex; flex-wrap:wrap; gap:8px 18px; margin-top:10px; padding:10px 12px; background:#fff; border:1px solid var(--border); border-radius:10px; }
+  .legend .hint{ margin-left:0; color:var(--muted); }
+
+  /* Tableau */
+  .table-wrap{ border-color:var(--border); box-shadow:0 1px 2px rgba(26,35,64,.04); max-height:calc(100vh - 210px); }
+  thead th{ background:#F7F8FB; font-size:.7rem; color:var(--muted); }
+  thead tr.sub th, thead th.group{ background:#F7F8FB; }
+  tbody td{ border-bottom-color:#EEF0F4; border-right-color:#F2F4F7; }
+  @media (min-width:701px){ tbody tr:nth-child(even) td{ background:#FAFBFC; } }
+  tbody tr:hover td{ background:#F0F3FA; }
+  tbody td.name input{ color:var(--text); }
+  td.rownum{ color:#A9B0C2; }
+  /* « NON » (case grisée) : gris clair et lisible au lieu d'un gros aplat */
+  td.hl-grey, tbody tr:hover td.hl-grey, tbody tr.row-selected td.hl-grey, tbody tr:nth-child(even) td.hl-grey{ background:#EDEFF3; }
+  td.hl-grey input, td.hl-grey input::placeholder{ color:#7A8396; font-weight:600; font-size:.78rem; letter-spacing:.04em; }
+  /* CDI / CDD plus lisibles */
+  .cdicdd button{ color:#A3ACBE; }
+  .cdicdd button.on, tbody tr:hover .cdicdd button.on{ background:var(--indigo); color:#fff; }
+  tbody tr:hover .cdicdd{ background:#E9ECF4; }
+
+  @media print{
+    .topbar{ background:#fff !important; }
+    .top-links, .legend{ display:none !important; }
+  }
+  @media (max-width:700px){
+    .topbar{ padding:10px 12px; flex-wrap:nowrap; }
+    .topbar .brand{ width:auto; }
+    .logo-mark{ height:36px; }
+    .brand .titles{ padding-left:10px; }
+    .topbar h1{ font-size:.88rem; white-space:nowrap; }
+    .topbar{ gap:8px; }
+    .top-links .user{ display:none; }
+    .topbar a.back{ font-size:.74rem; padding:5px 6px; white-space:nowrap; }
+    .top-links{ gap:0; }
+    .container{ padding:10px 10px 30px; }
+    .tb-sep{ display:none; }
+    .btn.primary{ order:-1; flex-basis:100% !important; }
+    .legend{ display:none !important; }
+  }
+
+  /* Ligne en cours de saisie : bien visible (jaune franc + bordure), sur toutes les lignes et au survol */
+  #grid tbody tr.row-selected td,
+  #grid tbody tr.row-selected:hover td,
+  #grid tbody tr.row-selected:nth-child(even) td{
+    background:#FFE9A3;
+    box-shadow:inset 0 2px 0 #F2B705, inset 0 -2px 0 #F2B705;
+  }
+  #grid tbody tr.row-selected td.rownum{ box-shadow:inset 5px 0 0 #E0A100, inset 0 2px 0 #F2B705, inset 0 -2px 0 #F2B705; color:#7A5600; font-weight:700; }
+  #grid tbody tr.row-selected td.name input{ color:#1A2340; font-weight:700; }
+  #grid tbody tr.row-selected td.hl-grey{ background:#F2DFA0; }
+  #grid tbody tr.row-selected td.hl-blue{ background:#BFDDF8 !important; }
+  @media (max-width:700px){
+    #grid tbody tr.row-selected{ box-shadow:0 0 0 2px #F2B705; background:#FFF6D6; }
+    #grid tbody tr.row-selected td{ box-shadow:none !important; background:transparent; }
+  }
 </style>
 </head>
 <body>
   <div class="topbar">
     <div class="brand">
-      <div class="logo-badge"><img src="{{ url_for('logo') }}" alt="AID'AUX"></div>
+      <img class="logo-mark" src="{{ url_for('logo') }}" alt="AID'AUX">
       <div class="titles">
         <h1>Aid'Aux Pré-paie</h1>
-        <p>Éléments variables de paie — par agence & par mois</p>
+        <p>Éléments variables de paie, par agence et par mois</p>
       </div>
     </div>
-    <span style="margin-left:auto; font-size:.82rem; color:rgba(255,255,255,.85);">{{ user_email }}</span>
-    <a class="back" href="/logout" style="margin-left:14px; margin-right:0;">Se déconnecter</a>
-    <a class="back" href="https://aidaux-portail.vercel.app" style="margin-left:0;">← Portail</a>
+    <div class="top-links">
+      <span class="user">{{ user_email }}</span>
+      <a class="back" href="https://aidaux-portail.vercel.app">Portail</a>
+      <a class="back" href="/logout">Se déconnecter</a>
+    </div>
   </div>
 
   <div class="container">
@@ -528,31 +638,35 @@
       <div class="spacer"></div>
       <button class="btn ghost" id="addRow2"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Ajouter un salarié</button>
       <button class="btn ghost" id="anciensBtn" title="Salariés sortis ou transférés, réintégrables en un clic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>Anciens salariés</button>
+      <span class="tb-sep"></span>
       <button class="btn secondary" id="exportCsv"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Export CSV</button>
-      <button class="btn secondary" id="calcTickets" title="Calcule les tickets resto depuis le planning Ximi"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/></svg>Calculer tickets</button>
+      <button class="btn primary" id="calcTickets" title="Calcule les tickets resto depuis le planning Ximi"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/></svg>Calculer tickets</button>
       <button class="btn secondary" id="exportTickets" title="Fichier de commande Swile (toutes agences, mois affiché)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8a2 2 0 0 0 2-2h12a2 2 0 0 0 2 2v8a2 2 0 0 0-2 2H6a2 2 0 0 0-2-2z"/><path d="M10 6v12" stroke-dasharray="2 2"/></svg>Commande tickets</button>
       <button class="btn ghost" id="printBtn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="7" y="14" width="10" height="7" rx="1"/></svg>Imprimer</button>
     </div>
 
     <div class="stats">
-      <div class="chip"><div class="ic a">👥</div><div><div class="k">Salariés</div><div class="v" id="statCount">—</div></div></div>
-      <span id="syncStatus" style="align-self:center; margin-left:14px; font-size:.82rem; color:#7a8a99;"></span>
+      <div class="chip"><div><div class="v" id="statCount">—</div><div class="k">salariés</div></div></div>
+      <span id="syncStatus" class="sync"></span>
     </div>
 
     <div id="importBanner" style="display:none; margin:0 0 14px; padding:12px 16px; background:#fff7e0; border:1px solid #f0d98a; border-radius:10px; font-size:.9rem; align-items:center; gap:12px; flex-wrap:wrap;">
-      <span style="flex:1; min-width:220px;">📦 D'anciennes données ont été trouvées dans <b>ce navigateur</b> (avant la mise à jour). Veux-tu les envoyer vers la base partagée ?</span>
+      <span style="flex:1; min-width:220px;">D'anciennes données ont été trouvées dans <b>ce navigateur</b> (avant la mise à jour). Veux-tu les envoyer vers la base partagée ?</span>
       <button class="btn" id="importOldData" style="padding:7px 14px;">Importer</button>
       <button class="btn ghost" id="dismissImport" style="padding:7px 14px;">Ignorer</button>
     </div>
 
     <div class="tabs" id="tabs"></div>
 
-    <div class="legend" id="legend">
+    <details class="legend" id="legend">
+      <summary>Mode d'emploi du tableau</summary>
+      <div class="legend-body">
       <span><i class="swatch" style="background:#f2f4f7"></i> « dès MM/AA » = ouverture après la période d'essai</span>
       <span><i class="swatch" style="background:#cfe7fd;border-color:#8cc5f5"></i> double-clic sur une case = surligner en bleu (re-double-clic pour enlever)</span>
       <span><i class="swatch" style="background:#c9ced5"></i> clic droit = griser / dégriser (repris les mois suivants)</span>
       <span class="hint">Ticket resto : déblocage auto après 2 mois d'essai. Double-cliquez la case pour la marquer « NON » (ne bénéficie pas).</span>
-    </div>
+      </div>
+    </details>
 
     <div class="table-wrap">
     <table id="grid">
